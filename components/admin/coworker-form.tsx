@@ -38,6 +38,8 @@ export function CoworkerForm({
   onSubmit,
 }: CoworkerFormProps) {
   const [values, setValues] = useState<Record<string, string>>(EMPTY);
+  // resettable 컬럼(pin_hash, device_id): true 면 저장 시 null 로 비운다
+  const [resetFlags, setResetFlags] = useState<Record<string, boolean>>({});
   const [error, setError] = useState<string | null>(null);
   const [isSaving, setIsSaving] = useState(false);
 
@@ -67,6 +69,7 @@ export function CoworkerForm({
         ...(lockedOffice ? { office_name: lockedOffice } : {}),
       });
     }
+    setResetFlags({});
     setError(null);
   }, [open, initial, lockedOffice]);
 
@@ -91,10 +94,14 @@ export function CoworkerForm({
       staff_name: values.staff_name.trim(),
       staff_position: emptyToNull(values.staff_position),
       office_name: emptyToNull(values.office_name),
+      employee_number: emptyToNull(values.employee_number),
       phone_number: emptyToNull(values.phone_number),
       reference_date: emptyToNull(values.reference_date),
       reference_shift: emptyToNull(values.reference_shift),
+      device_id: emptyToNull(values.device_id),
       leave: values.leave === "true",
+      // 민감 컬럼: 직접 입력은 받지 않는다. 초기화 체크 시 null, 아니면 기존 값 유지.
+      pin_hash: resetFlags.pin_hash ? null : initial?.pin_hash ?? null,
       // 숨김 필드는 기존 값 유지 (수정 시), 추가 시에는 null
       pattern_id: initial?.pattern_id ?? null,
       user_id: initial?.user_id ?? null,
@@ -143,7 +150,34 @@ export function CoworkerForm({
                 <span className="text-destructive ml-0.5">*</span>
               )}
             </Label>
-            {col.type === "select" ? (
+            {col.resettable ? (
+              <div className="flex items-center justify-between h-9 px-3 rounded-md border border-input bg-muted/40">
+                <span className="text-sm text-muted-foreground">
+                  {resetFlags[col.key]
+                    ? "초기화됨 (저장 시 비워짐)"
+                    : initial?.[col.key]
+                    ? "설정됨"
+                    : "없음"}
+                </span>
+                {mode === "edit" && initial?.[col.key] && (
+                  <label className="flex items-center gap-1.5 text-xs cursor-pointer select-none">
+                    <input
+                      type="checkbox"
+                      checked={!!resetFlags[col.key]}
+                      onChange={(e) =>
+                        setResetFlags((prev) => ({
+                          ...prev,
+                          [col.key]: e.target.checked,
+                        }))
+                      }
+                      disabled={isSaving}
+                      className="h-4 w-4 rounded border-input accent-destructive"
+                    />
+                    초기화
+                  </label>
+                )}
+              </div>
+            ) : col.type === "select" ? (
               <Select
                 id={`field-${col.key}`}
                 value={values[col.key] ?? ""}

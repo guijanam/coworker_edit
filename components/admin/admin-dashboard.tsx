@@ -53,7 +53,11 @@ export function AdminDashboard({ office }: AdminDashboardProps) {
 
   const [search, setSearch] = useState("");
   const [positionFilter, setPositionFilter] = useState<string>("all");
-  const [nameSort, setNameSort] = useState<"none" | "asc" | "desc">("none");
+  // 정렬 가능한 컬럼: 이름(staff_name), 사원번호(employee_number)
+  const [sort, setSort] = useState<{
+    key: "staff_name" | "employee_number" | null;
+    dir: "asc" | "desc";
+  }>({ key: null, dir: "asc" });
 
   const [formOpen, setFormOpen] = useState(false);
   const [formMode, setFormMode] = useState<"create" | "edit">("create");
@@ -108,25 +112,31 @@ export function AdminDashboard({ office }: AdminDashboardProps) {
       return (
         r.staff_name?.toLowerCase().includes(q) ||
         r.office_name?.toLowerCase().includes(q) ||
-        r.phone_number?.toLowerCase().includes(q)
+        r.phone_number?.toLowerCase().includes(q) ||
+        r.employee_number?.toLowerCase().includes(q)
       );
     });
 
-    if (nameSort !== "none") {
-      const dir = nameSort === "asc" ? 1 : -1;
+    if (sort.key) {
+      const key = sort.key;
+      const dir = sort.dir === "asc" ? 1 : -1;
       result.sort(
         (a, b) =>
-          (a.staff_name ?? "").localeCompare(b.staff_name ?? "", "ko") * dir
+          (a[key] ?? "").localeCompare(b[key] ?? "", "ko", { numeric: true }) *
+          dir
       );
     }
 
     return result;
-  }, [rows, search, positionFilter, nameSort]);
+  }, [rows, search, positionFilter, sort]);
 
-  const toggleNameSort = () => {
-    setNameSort((prev) =>
-      prev === "none" ? "asc" : prev === "asc" ? "desc" : "none"
-    );
+  // 같은 컬럼을 누르면 오름차순 → 내림차순 → 해제 순으로 순환
+  const toggleSort = (key: "staff_name" | "employee_number") => {
+    setSort((prev) => {
+      if (prev.key !== key) return { key, dir: "asc" };
+      if (prev.dir === "asc") return { key, dir: "desc" };
+      return { key: null, dir: "asc" };
+    });
   };
 
   const openCreate = () => {
@@ -239,7 +249,7 @@ export function AdminDashboard({ office }: AdminDashboardProps) {
             type="text"
             value={search}
             onChange={(e) => setSearch(e.target.value)}
-            placeholder="이름, 소속, 전화번호 검색"
+            placeholder="이름, 소속, 전화번호, 사원번호 검색"
             className="pl-8 w-64"
           />
         </div>
@@ -304,28 +314,35 @@ export function AdminDashboard({ office }: AdminDashboardProps) {
             <TableHeader>
               <TableRow>
                 {VISIBLE_COWORKER_COLUMNS.map((col) =>
-                  col.key === "staff_name" ? (
+                  col.key === "staff_name" ||
+                  col.key === "employee_number" ? (
                     <TableHead
                       key={col.key}
                       className="bg-background text-xs whitespace-nowrap text-center"
                     >
                       <button
                         type="button"
-                        onClick={toggleNameSort}
+                        onClick={() =>
+                          toggleSort(
+                            col.key as "staff_name" | "employee_number"
+                          )
+                        }
                         className="inline-flex items-center justify-center gap-1 mx-auto hover:text-foreground"
-                        aria-label={`이름 정렬: ${
-                          nameSort === "asc"
-                            ? "오름차순"
-                            : nameSort === "desc"
-                            ? "내림차순"
+                        aria-label={`${col.label} 정렬: ${
+                          sort.key === col.key
+                            ? sort.dir === "asc"
+                              ? "오름차순"
+                              : "내림차순"
                             : "없음"
                         }`}
                       >
                         {col.label}
-                        {nameSort === "asc" ? (
-                          <ArrowUp className="h-3 w-3" />
-                        ) : nameSort === "desc" ? (
-                          <ArrowDown className="h-3 w-3" />
+                        {sort.key === col.key ? (
+                          sort.dir === "asc" ? (
+                            <ArrowUp className="h-3 w-3" />
+                          ) : (
+                            <ArrowDown className="h-3 w-3" />
+                          )
                         ) : (
                           <ArrowUpDown className="h-3 w-3 opacity-50" />
                         )}
@@ -378,7 +395,11 @@ export function AdminDashboard({ office }: AdminDashboardProps) {
                         key={col.key}
                         className="text-xs whitespace-nowrap text-center"
                       >
-                        {formatCell(row[col.key], col.type)}
+                        {col.resettable
+                          ? row[col.key]
+                            ? "설정됨"
+                            : "없음"
+                          : formatCell(row[col.key], col.type)}
                       </TableCell>
                     ))}
                     <TableCell className="text-xs whitespace-nowrap text-center sticky right-0 bg-background">

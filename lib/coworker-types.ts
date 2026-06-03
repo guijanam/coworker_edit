@@ -8,6 +8,9 @@ export interface CoworkerRow {
   staff_position: string | null;
   office_name: string | null;
   phone_number: string | null;
+  employee_number: string | null;
+  pin_hash: string | null;
+  device_id: string | null;
   leave: boolean | null;
 }
 
@@ -24,6 +27,11 @@ export interface CoworkerColumnMeta {
   hidden?: boolean;
   /** type === "select" 인 경우 선택지 */
   options?: string[];
+  /**
+   * 민감 컬럼(pin_hash, device_id 등): 값을 직접 입력하지 않고
+   * "초기화(비우기)"만 가능. 목록에는 값 대신 설정 여부만 표시한다.
+   */
+  resettable?: boolean;
 }
 
 export const STAFF_POSITION_OPTIONS = ["기관사", "차장"] as const;
@@ -38,10 +46,13 @@ export const COWORKER_COLUMNS: CoworkerColumnMeta[] = [
     options: [...STAFF_POSITION_OPTIONS],
   },
   { key: "office_name", label: "소속", type: "text", hidden: true },
+  { key: "employee_number", label: "사원번호", type: "text" },
   { key: "phone_number", label: "전화번호", type: "text" },
   { key: "reference_date", label: "기준일", type: "date" },
   { key: "reference_shift", label: "기준 근무", type: "text" },
   { key: "leave", label: "휴직", type: "boolean" },
+  { key: "pin_hash", label: "PIN", type: "text", resettable: true },
+  { key: "device_id", label: "기기", type: "text" },
   { key: "pattern_id", label: "패턴 ID", type: "text", hidden: true },
   { key: "user_id", label: "사용자 ID", type: "text", hidden: true },
 ];
