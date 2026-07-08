@@ -38,6 +38,25 @@ import { CoworkerForm } from "@/components/admin/coworker-form";
 import { cn } from "@/lib/utils";
 
 const TABLE = "coworker_list";
+const PATTERN_TABLE = "work_patterns";
+
+// 소속·직무 조합으로 work_patterns 에서 pattern_id 를 찾는다.
+// 패턴 이름 규칙: "{소속}({직무})"  예) "동대문승무소(기관사)"
+async function lookupPatternId(
+  office: string,
+  position: string | null
+): Promise<string | null> {
+  if (!position) return null;
+  const patternName = `${office}(${position})`;
+  const { data, error } = await supabase
+    .from(PATTERN_TABLE)
+    .select("id")
+    .eq("pattern_name", patternName)
+    .limit(1)
+    .maybeSingle();
+  if (error) throw new Error(error.message);
+  return data?.id ?? null;
+}
 
 interface AdminDashboardProps {
   office: string;
@@ -157,16 +176,22 @@ export function AdminDashboard({ office }: AdminDashboardProps) {
     const scoped: CoworkerInput = { ...input, office_name: office };
 
     if (formMode === "create") {
+      // 직무(기관사/차장)에 따라 해당 소속의 패턴 ID를 자동으로 채운다.
+      const patternId = await lookupPatternId(office, scoped.staff_position);
+      const scopedWithPattern: CoworkerInput = {
+        ...scoped,
+        pattern_id: patternId,
+      };
       let nextStaffId = await allocateNextStaffId();
       let { error } = await supabase
         .from(TABLE)
-        .insert({ ...scoped, staff_id: nextStaffId });
+        .insert({ ...scopedWithPattern, staff_id: nextStaffId });
       // PK 충돌(동시 추가)이면 한 번 더 재시도
       if (error && /duplicate key|23505/i.test(error.message)) {
         nextStaffId = await allocateNextStaffId();
         ({ error } = await supabase
           .from(TABLE)
-          .insert({ ...scoped, staff_id: nextStaffId }));
+          .insert({ ...scopedWithPattern, staff_id: nextStaffId }));
       }
       if (error) throw new Error(error.message);
       setInfo(`${scoped.staff_name} 님을 추가했습니다. (사번 ${nextStaffId})`);

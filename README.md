@@ -1,4 +1,4 @@
-# 동서울 월간 근무표 + 관리자 대시보드
+# 동대문승무 월간 근무표 + 관리자 대시보드
 
 원본 [dongseoung-month-cowoker](https://github.com/guijanam/dongseoung-month-cowoker)의 월간 근무표 조회 화면 위에 Supabase `coworker_list` 테이블을 CRUD 할 수 있는 관리자 대시보드를 추가한 버전입니다.
 
