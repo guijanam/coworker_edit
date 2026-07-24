@@ -49,6 +49,100 @@ npm run dev
 > Supabase RLS가 활성화되어 있다면 anon 키로 INSERT/UPDATE/DELETE가 차단될 수 있습니다.
 > 개발 시에는 정책을 일시적으로 허용하거나, 운영에서는 service role key를 서버 라우트에서 사용하도록 확장하세요.
 
+## 공휴일 자동 동기화
+
+공공데이터포털 [특일 정보 API](https://www.data.go.kr/data/15012690/openapi.do)의 공휴일을
+Supabase `holidays` 테이블에 **매월 자동으로** 채워 넣습니다.
+
+포털은 다음 연도 공휴일을 보통 전년도 하반기에 공표하므로, 매월 1일에 확인해서
+새 연도가 공표되면 그때 자동으로 적재하는 방식입니다. 이미 있는 값은 upsert 라 변화가 없습니다.
+
+| 구성 요소 | 위치 |
+| --- | --- |
+| Edge Function | `supabase/functions/sync-holidays/index.ts` |
+| pg_cron 스케줄 | `supabase/migrations/20260724000000_holidays_unique_and_cron.sql` |
+| 1회성 설정 SQL | `supabase/setup-holidays.sql` |
+
+> **스키마는 건드리지 않습니다.** 다른 앱들이 `holidays` 를 `locdate` 기준으로 조회하므로
+> 기존 `UNIQUE(locdate)` 제약과 컬럼 구조를 그대로 유지합니다.
+
+### 설정 절차
+
+> ✅ **이미 적용 완료된 상태입니다.** 아래는 다른 환경에 다시 구성하거나
+> 재배포할 때를 위한 절차입니다.
+
+```bash
+# 1) CLI 로그인 & 프로젝트 연결
+supabase login
+supabase link --project-ref srsyxsddjbojnwvjoera
+
+# 2) 공공데이터포털 API 키를 Edge Function 시크릿으로 등록
+supabase secrets set DATA_GO_KR_SERVICE_KEY="$(grep DATA_GO_KR_SERVICE_KEY .env.local | cut -d= -f2-)"
+
+# 3) Edge Function 배포
+supabase functions deploy sync-holidays
+
+# 4) Vault 시크릿(project_url, service_role_key) 등록
+#    supabase/setup-holidays.sql 참고
+
+# 5) pg_cron 스케줄 적용
+supabase db push
+```
+
+> 4번을 건너뛰면 5번 마이그레이션이 `Vault 시크릿 ... 이 없습니다` 오류로 중단됩니다.
+> 동작하지 않는 크론이 조용히 등록되는 것을 막기 위한 의도된 동작입니다.
+
+함수 코드만 고쳤을 때는 `supabase functions deploy sync-holidays` 만 다시 실행하면 됩니다.
+
+### 즉시 실행 / 확인
+
+```bash
+# 지금 바로 한 번 실행 (2028년 데이터가 이 시점에 들어옵니다)
+curl -X POST "https://srsyxsddjbojnwvjoera.supabase.co/functions/v1/sync-holidays" \
+  -H "Authorization: Bearer <service_role_key>"
+
+# 특정 연도만 다시 적재하고 싶을 때
+curl -X POST "https://srsyxsddjbojnwvjoera.supabase.co/functions/v1/sync-holidays?startYear=2026&yearsAhead=0" \
+  -H "Authorization: Bearer <service_role_key>"
+```
+
+응답 예시 — 아직 공표되지 않은 연도는 `no_data` 로 표시되며 기존 데이터를 지우지 않습니다.
+
+```json
+{
+  "ok": true,
+  "totalUpserted": 64,
+  "results": [
+    { "year": 2026, "status": "ok", "upserted": 22 },
+    { "year": 2027, "status": "ok", "upserted": 24 },
+    { "year": 2028, "status": "ok", "upserted": 18 }
+  ]
+}
+```
+
+2029년이 공표되면 `{ "year": 2029, "status": "ok", ... }` 로 바뀌며 자동 적재됩니다.
+
+크론 상태 확인:
+
+```sql
+select jobname, schedule, active from cron.job where jobname = 'sync-holidays';
+select status, return_message, start_time
+from cron.job_run_details
+where jobid = (select jobid from cron.job where jobname = 'sync-holidays')
+order by start_time desc limit 5;
+```
+
+### 구현상 주의점
+
+- **같은 날짜에 공휴일이 둘일 수 있음** — 2028-10-03 은 개천절이자 추석입니다.
+  `locdate` 에 UNIQUE 제약이 있고 다른 앱들이 이를 기준으로 조회하므로,
+  겹치는 날은 `date_name` 을 이어 붙여 **한 행**으로 저장합니다. → `개천절추석`
+  (2026~2028 중 해당되는 날은 2028-10-03 하나뿐입니다.)
+- **아직 공표되지 않은 연도는 `items` 가 빈 문자열(`""`)** 로 오므로 배열로 가정하면 안 됩니다.
+- 공휴일이 한 건뿐인 연도는 `items.item` 이 배열이 아닌 **단일 객체**로 옵니다.
+- 대체공휴일이 뒤늦게 지정될 수 있어 **올해 데이터부터 매번 다시 확인**합니다.
+  이미 저장된 날짜는 `onConflict: locdate` upsert 로 갱신되며 행이 늘어나지 않습니다.
+
 ## 스크립트
 
 ```bash
@@ -80,4 +174,9 @@ lib/
   coworker-types.ts        # 테이블 타입과 컬럼 메타
   supabase.ts              # Supabase 클라이언트
 proxy.ts                   # Next.js 16 proxy: /admin/* 보호
+supabase/
+  functions/
+    sync-holidays/index.ts # 공공데이터포털 공휴일 → holidays 테이블 동기화
+  migrations/              # (locdate, date_name) 유니크 인덱스 + pg_cron 스케줄
+  setup-holidays.sql       # Vault 시크릿 등록용 1회성 SQL
 ```
