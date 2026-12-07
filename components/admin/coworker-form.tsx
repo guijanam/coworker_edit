@@ -9,6 +9,7 @@ import { Select } from "@/components/ui/select";
 import { Modal } from "@/components/ui/modal";
 import {
   COWORKER_COLUMNS,
+  slotForPosition,
   type CoworkerColumnMeta,
   type CoworkerInput,
   type CoworkerRow,
@@ -104,6 +105,8 @@ export function CoworkerForm({
       pin_hash: resetFlags.pin_hash ? null : initial?.pin_hash ?? null,
       // 숨김 필드는 기존 값 유지 (수정 시), 추가 시에는 null
       pattern_id: initial?.pattern_id ?? null,
+      // 직무에서 정해진다 (slotForPosition)
+      dia_turns_slot: slotForPosition(emptyToNull(values.staff_position)),
       user_id: initial?.user_id ?? null,
     };
 
